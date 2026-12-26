@@ -257,7 +257,9 @@
         grid-area: 2/1/3/3;
       }
       #scanShutter {
-        display: none;
+        grid-area: 4/1/5/3;
+        margin: 0 0 12px;
+        width: 64px;
       }
       #scanNote,
       #cameraOverlay.review #scanNote {
@@ -591,7 +593,7 @@
       <div class="prep-hero">
         <span class="pdpa-badge">ขั้นตอนที่ 1 จาก 2</span>
         <h2 style="margin:4px 0 6px; font-size:20px; color:var(--navy);">เตรียมบัตรประจำตัวประชาชน</h2>
-        <p style="margin:0; font-size:14.5px; color:var(--muted);">หมุนโทรศัพท์เป็นแนวนอน วางบัตรหงายบนพื้นสีเข้ม ให้เห็นครบทั้ง 4 มุมและหันรูปถ่ายไปทางขวา</p>
+        <p style="margin:0; font-size:14.5px; color:var(--muted);">ถือโทรศัพท์แนวตั้ง วางบัตรหงายบนพื้นสีเข้ม ให้เห็นครบทั้ง 4 มุมและหันรูปถ่ายไปทางขวา</p>
 
         <div class="id-mockup">
           <div class="chip"></div>
@@ -603,7 +605,7 @@
 
         <div class="tips-grid">
           <div class="tip-item">☀️ แสงสว่างเพียงพอ</div>
-          <div class="tip-item">📱 ถือมือถือแนวนอน</div>
+          <div class="tip-item">📱 ถือมือถือแนวตั้ง</div>
           <div class="tip-item">✨ ระวังแสงสะท้อน</div>
         </div>
 
@@ -987,7 +989,7 @@
   </div>
 
   <!-- ==================== FULLSCREEN CAMERA OVERLAY ==================== -->
-  <div id="cameraOverlay" class="camera-overlay hidden" role="dialog" aria-modal="true" aria-label="ถ่ายบัตรแนวนอน">
+  <div id="cameraOverlay" class="camera-overlay hidden" role="dialog" aria-modal="true" aria-label="ถ่ายบัตรประชาชน">
     <div class="camera-image">
       <video id="camVideo" autoplay playsinline muted disablepictureinpicture></video>
       <canvas class="hidden" id="scanView" aria-label="ภาพบัตรที่ถ่าย"></canvas>
@@ -1295,11 +1297,9 @@ const THAI_ADDR_TREE = {"กรุงเทพมหานคร":{"เขตค
         birth: [0.305, 0.426, 0.735, 0.601],
         address: [0.067, 0.628, 0.744, 0.797]
       };
-      const SCAN_VERSION = 'TH-SCAN-2';
+      const SCAN_VERSION = 'TH-SCAN-3';
       let phase = 'closed',
         aligned = null,
-        previous = null,
-        stableCount = 0,
         revision = 0,
         tick = 0,
         loading,
@@ -1388,29 +1388,12 @@ const THAI_ADDR_TREE = {"กรุงเทพมหานคร":{"เขตค
           const area =
             Math.abs(p.reduce((s, a, i) => s + a[0] * p[(i + 1) % 4][1] - a[1] * p[(i + 1) % 4][0], 0)) /
             (2 * w * h);
-          if (area < 0.06 || area > 0.981 || aspect < 0.5 || aspect > 2.65) return;
+          if (area < 0.06 || area > 0.99 || aspect < 1.16 || aspect > 2.1) return;
           if (len.some((v, j) => v < 0.45 * len[(j + 2) % 4])) return;
-          const rank = area / (1 + Math.abs(aspect - 1.586));
+          const clipped = p.some(([x,y]) => x <= 1 || y <= 1 || x >= w-2 || y >= h-2);
+          const issue = clipped ? 'edge' : '';
+          const rank = (clipped ? 0 : 1) + area / (1 + Math.abs(aspect - 1.586));
           if (rank <= score) return;
-          const touch = p.filter(([x, y]) => x < 3 || x > w - 4 || y < 3 || y > h - 4).length;
-          const margin = Math.min(...p.map(([x, y]) => Math.min(x / w, 1 - x / w, y / h, 1 - y / h)));
-          const tilt = Math.max(
-            Math.abs(p[1][1] - p[0][1]) / len[0],
-            Math.abs(p[2][1] - p[3][1]) / len[2],
-            Math.abs(p[3][0] - p[0][0]) / len[3],
-            Math.abs(p[2][0] - p[1][0]) / len[1]
-          );
-          let issue = '';
-          if (touch) issue = touch === 4 && area > 0.78 ? 'near' : 'edge';
-          else if (
-            aspect < 1.36 ||
-            aspect > 1.83 ||
-            tilt > 0.17 ||
-            len.some((v, j) => v < 0.82 * len[(j + 2) % 4])
-          )
-            issue = 'tilt';
-          else if (margin < 0.023 || area > 0.85) issue = 'near';
-          else if (area < 0.24 || Math.min(len[0], len[2]) < Math.min(w, h * 1.586) * 0.57) issue = 'far';
           score = rank;
           best = { issue, points: p.map(([x, y]) => [(x * src.width) / w, (y * src.height) / h]) };
         }
@@ -1509,7 +1492,7 @@ const THAI_ADDR_TREE = {"กรุงเทพมหานคร":{"เขตค
         if (!best || best.issue) simple();
         if (best) return best;
         if (mean < 56) return { issue: 'dark' };
-        if (sd > 27 && mean > 175) return { issue: 'near' };
+
         return { issue: 'absent' };
       }
       function warp(src, p, outW = WIDTH, outH = HEIGHT) {
@@ -1626,21 +1609,14 @@ const THAI_ADDR_TREE = {"กรุงเทพมหานคร":{"เขตค
         };
       }
       const notes = {
-        rotate: 'กรุณาหมุนโทรศัพท์เป็นแนวนอน',
         waiting: 'กำลังเปิดกล้อง…',
         absent: 'วางบัตรหงายบนพื้นสีเข้มให้เห็นทั้งใบ',
-        near: 'ถอยกล้องออกเล็กน้อย',
-        far: 'ขยับกล้องเข้าใกล้บัตรอีกนิด',
         edge: 'ขยับให้เห็นมุมบัตรครบทั้ง 4 มุม',
-        tilt: 'วางบัตรแนวนอนและถือกล้องให้ขนานกับบัตร',
         dark: 'เพิ่มแสงสว่างบริเวณบัตร',
-        glare: 'ปรับมุมกล้องเล็กน้อยเพื่อลดแสงสะท้อน',
         blur: 'ภาพไม่ชัด ถือกล้องให้นิ่งจนตัวหนังสือคมชัด',
-        steady: 'ถือกล้องให้นิ่งสักครู่',
         ready: 'พร้อมถ่ายภาพ',
         busy: 'กำลังตรวจภาพ…',
         review: 'ตรวจว่าชื่อและเลขบัตรอ่านได้ชัดเจน',
-        landscapeFile: 'กรุณาถ่ายภาพใหม่ในแนวนอน',
         invalid: 'เปิดภาพไม่ได้ กรุณาใช้ไฟล์ JPEG หรือ PNG',
         error: 'ตรวจภาพไม่ได้ กรุณาถ่ายใหม่'
       };
@@ -1650,14 +1626,9 @@ const THAI_ADDR_TREE = {"กรุงเทพมหานคร":{"เขตค
           el.dataset.state = code;
           el.textContent = notes[code];
         }
-        $('scanShutter').disabled = code !== 'ready' || phase !== 'live';
+        $('scanShutter').disabled = phase !== 'live' || !camStream || $('camVideo').readyState < 2;
       }
-      function landscape() {
-        return window.innerWidth > window.innerHeight;
-      }
-      // วัดความคมชัดและแสงเฉพาะเนื้อบัตร ไม่ใช้ความสว่างของพื้นหลังมาตัดสิน
       function inspect(src) {
-        if (src.width <= src.height) return { issue: 'landscapeFile' };
         const hit = detect(src);
         if (hit.issue) return hit;
         const tile = warp(src, hit.points, 564, 356);
@@ -1696,15 +1667,6 @@ const THAI_ADDR_TREE = {"กรุงเทพมหานคร":{"เขตค
           b = metrics('id'),
           d = metrics('birth'),
           r = metrics('address');
-        const zones = [a, b, d, r];
-        if (zones.some((q) => q.light < 60)) return { issue: 'dark' };
-        const whiteFloor = Math.min(...zones.map((q) => q.white));
-        if (
-          zones.some(
-            (q) => (q.white > 0.14 && q.white - whiteFloor > 0.14 && whiteFloor < 0.55) || q.white > 0.995
-          )
-        )
-          return { issue: 'glare' };
         if ([a, b].some((q) => q.contrast < 9 || q.ink < 0.003 || q.edges < 1.1)) return { issue: 'blur' };
         return { ...hit, sharpness: Math.min(a.edges, b.edges) + 0.3 * (d.edges + r.edges) };
       }
@@ -1716,48 +1678,21 @@ const THAI_ADDR_TREE = {"กรุงเทพมหานคร":{"เขตค
         ctx(out).drawImage(v, 0, 0, out.width, out.height);
         return out;
       }
-      function stable(prev, next, width) {
-        return prev && prev.every((p, i) => distance(p, next[i]) < 0.019 * width);
-      }
       function resetFocus() {
-        previous = null;
-        stableCount = 0;
         clearTimeout(tick);
         $('scanShutter').disabled = true;
       }
       function monitor() {
         clearTimeout(tick);
         if (phase !== 'live') return;
-        if (!landscape()) {
-          resetFocus();
-          note('rotate');
-          return;
-        }
         try {
-          const f = frame(910);
-          const state = f ? inspect(f) : { issue: 'waiting' };
-          if (state.issue) {
-            resetFocus();
-            note(state.issue === 'landscapeFile' ? 'rotate' : state.issue);
-          } else {
-            stableCount = stable(previous, state.points, f.width) ? stableCount + 1 : 1;
-            previous = state.points;
-            note(stableCount >= 3 ? 'ready' : 'steady');
-          }
-        } catch (e) {
-          resetFocus();
-          note('error');
-        }
-        if (phase === 'live') tick = setTimeout(monitor, 230);
+          const sample = frame(910);
+          note(sample ? inspect(sample).issue || 'ready' : 'waiting');
+        } catch (err) { note('error'); }
+        tick = setTimeout(monitor, 400);
       }
       function resize() {
-        if (phase === 'capturing' && !landscape()) {
-          revision++;
-          phase = 'live';
-        }
-        if (phase !== 'live') return;
-        resetFocus();
-        monitor();
+        if (phase === 'live') monitor();
       }
       function layout(mode) {
         phase = mode;
@@ -1796,14 +1731,13 @@ const THAI_ADDR_TREE = {"กรุงเทพมหานคร":{"เขตค
         prepare();
         layout('live');
         const token = ++revision;
-        note(landscape() ? 'waiting' : 'rotate');
+        note('waiting');
         try {
           const stream = await navigator.mediaDevices.getUserMedia({
             video: {
               facingMode: { ideal: 'environment' },
-              width: { ideal: 1920 },
-              height: { ideal: 1080 },
-              aspectRatio: { ideal: 16 / 9 }
+              width: { ideal: 1080 },
+              height: { ideal: 1920 }
             },
             audio: false
           });
@@ -1820,7 +1754,7 @@ const THAI_ADDR_TREE = {"กรุงเทพมหานคร":{"เขตค
         } catch (e) {
           if (token !== revision) return;
           clear();
-          showToast('กล้องสดไม่พร้อม กรุณาถ่ายบัตรแนวนอนด้วยกล้องของเครื่อง');
+          showToast('กล้องสดไม่พร้อม กรุณาถ่ายบัตรประชาชนด้วยกล้องของเครื่อง');
           $('fallbackFile').click();
         }
       }
@@ -1836,37 +1770,23 @@ const THAI_ADDR_TREE = {"กรุงเทพมหานคร":{"เขตค
         note(issue || 'review');
       }
       async function capture() {
-        if (phase !== 'live' || $('scanShutter').disabled || !landscape() || !camStream) return;
+        if (phase !== 'live' || $('scanShutter').disabled || !camStream) return;
         const token = revision;
-        const reference = previous;
         phase = 'capturing';
         resetFocus();
         note('busy');
         let best = null,
-          problem = 'steady';
+          problem = 'error';
         try {
           // ตรวจเฟรมจริงอีกครั้งก่อนเก็บ เพื่อกันการเคลื่อนกล้องขณะกดชัตเตอร์
           for (let j = 0; j < 3; j++) {
             if (j) await sleep(90);
             if (token !== revision || phase !== 'capturing') return;
-            if (!landscape()) {
-              phase = 'live';
-              resize();
-              return;
-            }
             const image = frame(1920);
             if (!image) continue;
             const result = inspect(image);
             if (result.issue) {
               problem = result.issue;
-              continue;
-            }
-            const normalized = result.points.map(([x, y]) => [
-              (x * Math.min(image.width, 910)) / image.width,
-              (y * Math.min(image.width, 910)) / image.width
-            ]);
-            if (!stable(reference, normalized, Math.min(image.width, 910))) {
-              problem = 'steady';
               continue;
             }
             if (!best || result.sharpness > best.sharpness) best = { ...result, image };
@@ -1881,7 +1801,7 @@ const THAI_ADDR_TREE = {"กรุงเทพมหานคร":{"เขตค
         if (token === revision) {
           layout('live');
           note(problem);
-          tick = setTimeout(monitor, 700);
+          tick = setTimeout(monitor, 1800);
         }
       }
       async function file(input) {
