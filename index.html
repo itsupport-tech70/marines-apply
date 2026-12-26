@@ -247,7 +247,18 @@
       background: #eac457;
       color: #121d31;
     }
-    @media (orientation: portrait) {
+    /* Keep the live camera panel upright, including wide Safari viewports. */
+    #cameraOverlay {
+      width: min(100%, 75vh);
+      width: min(100%, 75dvh);
+      margin-inline: auto;
+      box-shadow: 0 0 0 100vmax #080e18;
+    }
+    #cameraOverlay:not(.review) .camera-image {
+      width: auto; height: 100%; max-width: 100%; aspect-ratio: 3/4;
+    }
+    #camVideo { object-fit: cover; object-position: center; }
+    @media screen {
       .camera-overlay,
       #cameraOverlay.review {
         grid-template-columns: minmax(0, 1fr) 50px;
@@ -1297,7 +1308,7 @@ const THAI_ADDR_TREE = {"กรุงเทพมหานคร":{"เขตค
         birth: [0.305, 0.426, 0.735, 0.601],
         address: [0.067, 0.628, 0.744, 0.797]
       };
-      const SCAN_VERSION = 'TH-SCAN-3';
+      const SCAN_VERSION = 'TH-SCAN-4';
       let phase = 'closed',
         aligned = null,
         revision = 0,
@@ -1673,9 +1684,15 @@ const THAI_ADDR_TREE = {"กรุงเทพมหานคร":{"เขตค
       function frame(width) {
         const v = $('camVideo');
         if (!v.videoWidth || !v.videoHeight || v.readyState < 2) return null;
-        const k = Math.min(1, width / v.videoWidth);
-        const out = canvas(v.videoWidth * k, v.videoHeight * k);
-        ctx(out).drawImage(v, 0, 0, out.width, out.height);
+        const box = v.getBoundingClientRect();
+        if (!box.width || !box.height) return null;
+        const aspect = box.width / box.height;
+        const sourceWidth = Math.min(v.videoWidth, v.videoHeight * aspect);
+        const sourceHeight = Math.min(v.videoHeight, v.videoWidth / aspect);
+        const scale = Math.min(1, width / sourceWidth);
+        const out = canvas(sourceWidth * scale, sourceHeight * scale);
+        ctx(out).drawImage(v, (v.videoWidth - sourceWidth) / 2, (v.videoHeight - sourceHeight) / 2,
+          sourceWidth, sourceHeight, 0, 0, out.width, out.height);
         return out;
       }
       function resetFocus() {
