@@ -1066,9 +1066,18 @@ const THAI_ADDR_TREE = {"กรุงเทพมหานคร":{"เขตค
               headers: { 'Content-Type': 'text/plain;charset=UTF-8' },
               body: JSON.stringify({ action, payload })
             });
-            if (!response.ok) throw Error('ติดต่อระบบไม่ได้');
+            if (!response.ok) throw Error('ติดต่อ Apps Script ไม่สำเร็จ (HTTP ' + response.status + ')');
             result = await response.json();
-            if (!result || result.success === false) throw Error('กรุณาตรวจการเชื่อมต่อและสิทธิ์ของเว็บแอป');
+            if (!result || result.success === false) {
+              if (action === 'processIdCard') {
+                const message = String(result?.error || '');
+                if (/cardBase64\.replace/.test(message)) throw Error('Apps Script ยังเป็นรุ่นเดิม กรุณาแจ้งผู้ดูแลให้อัปเดต Code.gs และ Deploy เวอร์ชันใหม่');
+                if (message.includes('โฟลเดอร์')) throw Error('โปรดแจ้งผู้ดูแลให้ตรวจ ID และสิทธิ์โฟลเดอร์เก็บรูปบัตรใน Drive');
+                if (message.includes('JPEG')) throw Error('ระบบปฏิเสธไฟล์ภาพ JPEG กรุณาถ่ายใหม่');
+                throw Error('Apps Script ปฏิเสธการบันทึก กรุณาแจ้งผู้ดูแลตรวจ Executions ใน Apps Script');
+              }
+              throw Error('กรุณาตรวจการเชื่อมต่อและสิทธิ์ของเว็บแอป');
+            }
             if (action === 'getNextQueueNumber') {
               if (!result.queueNo) throw Error('ระบบไม่ส่งหมายเลขคิว');
               result = result.queueNo;
@@ -1308,7 +1317,7 @@ const THAI_ADDR_TREE = {"กรุงเทพมหานคร":{"เขตค
         birth: [0.305, 0.426, 0.735, 0.601],
         address: [0.067, 0.628, 0.744, 0.797]
       };
-      const SCAN_VERSION = 'TH-SCAN-4';
+      const SCAN_VERSION = 'TH-SCAN-5';
       let phase = 'closed',
         aligned = null,
         revision = 0,
@@ -1892,20 +1901,20 @@ const THAI_ADDR_TREE = {"กรุงเทพมหานคร":{"เขตค
       function send() {
         if (sending || phase !== 'review' || !aligned) return;
         sending = true;
-        const data = packet();
-        $('nameStrip').src = region('name').toDataURL('image/jpeg', 0.95);
-        closeCamera();
+        const retained = aligned;
+        let data;
+        stopStream();
+        layout('closed');
         showLoading('กำลังอ่านข้อมูลบัตร…');
         savedCardFileId = '';
         savedCardFileUrl = '';
         ocrResultCache = null;
-        const failure = () => {
+        const failure = (err) => {
           sending = false;
           hideLoading();
           $('nameStrip').removeAttribute('src');
-          showPopup('⚠️', 'บันทึกบัตรไม่สำเร็จ', 'กรุณาลองใหม่ หรือติดต่อเจ้าหน้าที่หากยังบันทึกไม่ได้', () =>
-            showSection('sec-prep')
-          );
+          const message = err instanceof TypeError ? 'เบราว์เซอร์ติดต่อ Apps Script ไม่สำเร็จ กรุณาตรวจอินเทอร์เน็ตและสิทธิ์เว็บแอป' : err?.message || 'กรุณาลองส่งภาพอีกครั้ง';
+          showPopup('⚠️', 'บันทึกบัตรไม่สำเร็จ', message, () => review(retained));
         };
         const success = (res) => {
           if (!res || !res.success) {
@@ -1920,12 +1929,13 @@ const THAI_ADDR_TREE = {"กรุงเทพมหานคร":{"เขตค
               '⚠️',
               'รุ่นของระบบไม่ตรงกัน',
               'กรุณาแจ้งผู้ดูแลให้อัปเดต Code.gs และเผยแพร่เวอร์ชันที่รองรับการอ่านแยกกรอบ',
-              () => showSection('sec-prep')
+              () => review(retained)
             );
             return;
           }
           sending = false;
           hideLoading();
+          clear();
           ocrResultCache = res.parsed || {};
           savedCardFileId = res.cardFileId || '';
           savedCardFileUrl = res.cardFileUrl || '';
@@ -1946,9 +1956,11 @@ const THAI_ADDR_TREE = {"กรุงเทพมหานคร":{"เขตค
           );
         };
         try {
+          data = packet();
+          $('nameStrip').src = region('name').toDataURL('image/jpeg', 0.95);
           gasApi.run.withSuccessHandler(success).withFailureHandler(failure).processIdCard(data);
         } catch (e) {
-          failure();
+          failure(e);
         }
       }
 
